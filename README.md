@@ -15,12 +15,12 @@ An end-to-end **Text-to-SQL AI Agent** for the Olist Brazilian E-Commerce datase
 
 ```mermaid
 flowchart LR
-    UI["Streamlit UI + Plotly + CSV Export"] -->|POST /ask (Docker) / Direct (Cloud)| API["FastAPI Backend"]
-    API --> Agent["LangGraph State Machine\n(generate → execute → retry → summarize)"]
-    Agent <--> Mem["MemorySaver\n(Multi-turn thread_id)"]
+    UI["Streamlit UI + Plotly + CSV Export"] -->|POST /ask or Direct| API["FastAPI Backend"]
+    API --> Agent["LangGraph State Machine<br/>generate → execute → retry → summarize"]
+    Agent <--> Mem["MemorySaver<br/>Multi-turn thread_id"]
     Agent -->|Groq Inference| LLM["openai/gpt-oss-120b"]
-    Agent --> Guard["sqlglot AST Guardrail +\nRead-Only DuckDB"]
-    Guard --> DB[("olist.duckdb\n6 Olist Tables")]
+    Agent --> Guard["sqlglot AST Guardrail +<br/>Read-Only DuckDB"]
+    Guard --> DB[("olist.duckdb<br/>6 Olist Tables")]
     Agent -.->|Traces & Latency| LF["Langfuse Observability"]
 ```
 
