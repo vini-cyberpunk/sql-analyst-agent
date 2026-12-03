@@ -13,9 +13,9 @@ BLOCKED_AST_NODES = (
     exp.Insert,
     exp.Alter,
     exp.Create,
-    exp.Truncate,
     exp.Copy,
     exp.Attach,
+    exp.Command,
 )
 
 
