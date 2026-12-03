@@ -1,13 +1,21 @@
 import json
-import re
 from pathlib import Path
 import duckdb
+import sqlglot
+from sqlglot import exp
 
 DB_PATH = Path("data/olist.duckdb")
 
-FORBIDDEN_PATTERN = re.compile(
-    r"\b(DROP|DELETE|UPDATE|INSERT|ALTER|CREATE|TRUNCATE|ATTACH|COPY|EXPORT|IMPORT)\b",
-    re.IGNORECASE,
+BLOCKED_AST_NODES = (
+    exp.Drop,
+    exp.Delete,
+    exp.Update,
+    exp.Insert,
+    exp.Alter,
+    exp.Create,
+    exp.Truncate,
+    exp.Copy,
+    exp.Attach,
 )
 
 
@@ -29,25 +37,42 @@ def get_schema() -> str:
         con.close()
 
 
+def validate_sql_ast(query: str) -> tuple[bool, str]:
+    """Validate that a query is a single read-only SELECT or WITH statement via AST."""
+    cleaned = query.strip()
+    if not cleaned:
+        return False, "Empty SQL query."
+
+    try:
+        statements = sqlglot.parse(cleaned, read="duckdb")
+    except sqlglot.errors.ParseError as exc:
+        return False, f"SQL parse error: {exc}"
+
+    valid_stmts = [stmt for stmt in statements if stmt is not None]
+    if len(valid_stmts) != 1:
+        return False, "Only a single read-only SELECT or WITH query is permitted."
+
+    stmt = valid_stmts[0]
+    if not isinstance(stmt, (exp.Select, exp.With)):
+        return False, "Only SELECT or WITH (CTE) queries are allowed."
+
+    for node in stmt.walk():
+        if isinstance(node, BLOCKED_AST_NODES):
+            return False, f"Query blocked: {type(node).__name__} operations are not permitted."
+
+    return True, ""
+
+
 def run_sql(query: str, max_rows: int = 50) -> dict:
-    """Execute a read-only SQL query against olist.duckdb with safety guardrails."""
-    cleaned = query.strip().rstrip(";")
+    """Execute a read-only SQL query against olist.duckdb with AST safety guardrails."""
+    is_valid, reason = validate_sql_ast(query)
+    if not is_valid:
+        return {"ok": False, "error": reason}
 
-    if not cleaned.upper().startswith(("SELECT", "WITH")):
-        return {
-            "ok": False,
-            "error": "Only SELECT or WITH (CTE) queries are allowed.",
-        }
-
-    if FORBIDDEN_PATTERN.search(cleaned):
-        return {
-            "ok": False,
-            "error": "Query blocked: write or DDL operations are not permitted.",
-        }
-
+    safe_sql = query.strip().rstrip(";")
     con = duckdb.connect(str(DB_PATH), read_only=True)
     try:
-        df = con.execute(cleaned).fetchdf()
+        df = con.execute(safe_sql).fetchdf()
         truncated = len(df) > max_rows
         preview_df = df.head(max_rows)
         return {
@@ -58,8 +83,8 @@ def run_sql(query: str, max_rows: int = 50) -> dict:
             "data": preview_df.to_markdown(index=False),
             "records": json.loads(preview_df.to_json(orient="records", date_format="iso")),
         }
-    except Exception as e:
-        return {"ok": False, "error": str(e)}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
     finally:
         con.close()
 

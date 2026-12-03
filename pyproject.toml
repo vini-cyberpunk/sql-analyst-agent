@@ -19,6 +19,7 @@ dependencies = [
     "pydantic>=2.14.4",
     "python-dotenv>=1.2.4",
     "requests>=2.34.2",
+    "sqlglot>=30.37.0",
     "streamlit>=1.68.0",
     "tabulate>=0.10.0",
     "uvicorn>=0.55.0",

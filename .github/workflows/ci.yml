@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  guardrail-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/uv-setup@v5
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: uv sync --frozen --dev --no-install-project
+
+      - name: Create lightweight test DuckDB fixture
+        run: |
+          uv run python -c '
+          from pathlib import Path
+          import duckdb
+
+          Path("data").mkdir(parents=True, exist_ok=True)
+          con = duckdb.connect("data/olist.duckdb")
+          con.execute("""
+              CREATE TABLE orders (order_id VARCHAR, customer_id VARCHAR, order_status VARCHAR, order_purchase_timestamp TIMESTAMP);
+              CREATE TABLE customers (customer_id VARCHAR, customer_unique_id VARCHAR, customer_zip_code_prefix VARCHAR, customer_city VARCHAR, customer_state VARCHAR);
+              CREATE TABLE order_items (order_id VARCHAR, order_item_id INT, product_id VARCHAR, seller_id VARCHAR, price DOUBLE, freight_value DOUBLE);
+              CREATE TABLE order_payments (order_id VARCHAR, payment_sequential INT, payment_type VARCHAR, payment_installments INT, payment_value DOUBLE);
+              CREATE TABLE products (product_id VARCHAR, product_category_name VARCHAR);
+              CREATE TABLE order_reviews (review_id VARCHAR, order_id VARCHAR, review_score INT);
+              INSERT INTO orders VALUES ('o1', 'c1', 'delivered', '2018-01-10 10:00:00');
+              INSERT INTO customers VALUES ('c1', 'u1', '01001', 'sao paulo', 'SP');
+              INSERT INTO order_items VALUES ('o1', 1, 'p1', 's1', 120.0, 15.0);
+              INSERT INTO order_payments VALUES ('o1', 1, 'credit_card', 2, 135.0);
+              INSERT INTO products VALUES ('p1', 'beleza_saude');
+              INSERT INTO order_reviews VALUES ('r1', 'o1', 5);
+          """)
+          con.close()
+          '
+
+      - name: Run guardrail and tool tests
+        run: uv run pytest -v
