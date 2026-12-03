@@ -1,0 +1,90 @@
+[
+  {
+    "id": "q1_order_count",
+    "difficulty": "easy",
+    "executed_ok": true,
+    "first_attempt": true,
+    "value_match": true,
+    "attempts": 1,
+    "latency_s": 2.23,
+    "expected": "99441",
+    "actual": "99441"
+  },
+  {
+    "id": "q2_top_state",
+    "difficulty": "easy",
+    "executed_ok": true,
+    "first_attempt": true,
+    "value_match": true,
+    "attempts": 1,
+    "latency_s": 1.36,
+    "expected": "sp",
+    "actual": "sp"
+  },
+  {
+    "id": "q3_payment_types",
+    "difficulty": "easy",
+    "executed_ok": true,
+    "first_attempt": true,
+    "value_match": true,
+    "attempts": 1,
+    "latency_s": 1.44,
+    "expected": "credit_card",
+    "actual": "credit_card"
+  },
+  {
+    "id": "q4_avg_review",
+    "difficulty": "easy",
+    "executed_ok": true,
+    "first_attempt": true,
+    "value_match": true,
+    "attempts": 1,
+    "latency_s": 1.57,
+    "expected": "4.09",
+    "actual": "4.09"
+  },
+  {
+    "id": "q5_top_category_revenue",
+    "difficulty": "medium",
+    "executed_ok": true,
+    "first_attempt": true,
+    "value_match": true,
+    "attempts": 1,
+    "latency_s": 1.39,
+    "expected": "beleza_saude",
+    "actual": "beleza_saude"
+  },
+  {
+    "id": "q6_delivered_pct",
+    "difficulty": "medium",
+    "executed_ok": true,
+    "first_attempt": true,
+    "value_match": true,
+    "attempts": 1,
+    "latency_s": 1.84,
+    "expected": "97.02",
+    "actual": "97.02"
+  },
+  {
+    "id": "q7_2018_orders",
+    "difficulty": "medium",
+    "executed_ok": true,
+    "first_attempt": true,
+    "value_match": true,
+    "attempts": 1,
+    "latency_s": 1.35,
+    "expected": "54011",
+    "actual": "54011"
+  },
+  {
+    "id": "q8_multi_table_state_rev",
+    "difficulty": "hard",
+    "executed_ok": true,
+    "first_attempt": true,
+    "value_match": true,
+    "attempts": 1,
+    "latency_s": 1.73,
+    "expected": "sp",
+    "actual": "sp"
+  }
+]
