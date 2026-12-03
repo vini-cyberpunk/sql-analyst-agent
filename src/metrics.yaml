@@ -1,0 +1,57 @@
+dataset: Olist Brazilian E-Commerce (DuckDB)
+
+metrics:
+  revenue:
+    aliases: ["net revenue", "total revenue", "sales", "item revenue"]
+    definition: "SUM(oi.price) from order_items joined with orders"
+    default_filter: "o.order_status = 'delivered'"
+    notes: "Exclude cancelled, unavailable, and undelivered orders unless the user explicitly asks for all statuses or a specific status."
+
+  gmv:
+    aliases: ["gross merchandise value", "total order value with freight"]
+    definition: "SUM(oi.price + oi.freight_value) from order_items joined with orders"
+    default_filter: "o.order_status = 'delivered'"
+
+  payment_value:
+    aliases: ["total payments", "payment amount"]
+    definition: "SUM(op.payment_value) from order_payments"
+    notes: "Never join order_payments directly with order_items on order_id without pre-aggregating one side first, or values will be duplicated."
+
+  unique_customers:
+    aliases: ["distinct customers", "customer count", "active customers"]
+    definition: "COUNT(DISTINCT c.customer_unique_id) from customers"
+    notes: "Do NOT use customer_id for unique customer counts; Olist assigns a new customer_id per order."
+
+  repeat_customers:
+    aliases: ["returning customers", "repeat buyers"]
+    definition: "Customers (c.customer_unique_id) with COUNT(DISTINCT o.order_id) > 1"
+
+  average_order_value:
+    aliases: ["AOV", "avg order value"]
+    definition: "SUM(oi.price) / COUNT(DISTINCT o.order_id) for delivered orders"
+
+  delivery_delay_days:
+    aliases: ["delivery delay", "late days"]
+    definition: "DATE_DIFF('day', o.order_estimated_delivery_date, o.order_delivered_customer_date)"
+    default_filter: "o.order_status = 'delivered' AND o.order_delivered_customer_date IS NOT NULL AND o.order_estimated_delivery_date IS NOT NULL"
+    notes: "Positive means delivered late; negative means delivered early. Late delivery flag is o.order_delivered_customer_date > o.order_estimated_delivery_date."
+
+  delivery_time_days:
+    aliases: ["shipping time", "fulfillment time"]
+    definition: "DATE_DIFF('day', o.order_purchase_timestamp, o.order_delivered_customer_date)"
+    default_filter: "o.order_status = 'delivered' AND o.order_delivered_customer_date IS NOT NULL"
+
+  average_review_score:
+    aliases: ["avg review score", "customer rating"]
+    definition: "AVG(r.review_score) from order_reviews"
+    notes: "When combining review scores with order_items (e.g., by product category), deduplicate to (order_id, product_category_name) or aggregate reviews per order_id first to avoid weighting multi-item orders repeatedly."
+
+data_quirks:
+  - "products.product_category_name values are in Portuguese (e.g., beleza_saude, relogios_presentes). There is no English translation table."
+  - "products column spellings in the raw Olist schema are product_name_lenght and product_description_lenght (note 'lenght', not 'length')."
+
+unavailable_data:
+  - "Product cost, COGS, profit, profit margin, discounts, or marketing/ad spend."
+  - "Customer demographics such as age, gender, name, email, or phone number."
+  - "Seller location details such as seller city, seller state, or seller zip code (only seller_id exists in order_items)."
+  - "Inventory levels, warehouse stock, supplier info, or explicit return/refund reasons."
