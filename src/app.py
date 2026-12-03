@@ -1,11 +1,18 @@
 import os
+import sys
 import uuid
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
 import pandas as pd
 import plotly.express as px
 import requests
 import streamlit as st
 
-API_URL = os.getenv("API_URL", "http://127.0.0.1:8000/ask")
+API_URL = os.getenv("API_URL", "").strip()
 
 st.set_page_config(page_title="SQL Analyst Agent", page_icon="📊", layout="wide")
 
@@ -13,6 +20,37 @@ if "thread_id" not in st.session_state:
     st.session_state["thread_id"] = uuid.uuid4().hex
 if "chat_history" not in st.session_state:
     st.session_state["chat_history"] = []
+
+
+def run_query(question: str, thread_id: str) -> dict:
+    """Use FastAPI when API_URL is set (Docker); otherwise call LangGraph agent directly."""
+    if API_URL:
+        resp = requests.post(
+            API_URL,
+            json={"question": question, "thread_id": thread_id},
+            timeout=60,
+        )
+        resp.raise_for_status()
+        return resp.json()
+
+    from src.agent import ask
+
+    out = ask(question, thread_id=thread_id)
+    res = out.get("sql_result", {})
+    return {
+        "thread_id": thread_id,
+        "question": out["question"],
+        "sql_query": out["sql_query"],
+        "attempts": out["attempts"],
+        "ok": res.get("ok", False),
+        "row_count": res.get("row_count", 0),
+        "columns": res.get("columns", []),
+        "data_markdown": res.get("data", ""),
+        "records": res.get("records", []),
+        "final_answer": out["final_answer"],
+        "error": res.get("error"),
+    }
+
 
 st.title("📊 Olist SQL Analyst Agent")
 st.caption("Ask multi-turn business questions in plain English. Powered by DuckDB + LangGraph + Groq.")
@@ -47,18 +85,13 @@ question = st.text_input(
 if st.button("Run Analysis", type="primary") and question.strip():
     with st.spinner("Generating SQL and querying DuckDB..."):
         try:
-            resp = requests.post(
-                API_URL,
-                json={
-                    "question": question,
-                    "thread_id": st.session_state["thread_id"],
-                },
-                timeout=60,
-            )
-            resp.raise_for_status()
-            data = resp.json()
+            data = run_query(question, st.session_state["thread_id"])
         except Exception as e:
-            st.error(f"API error: {e}")
+            err_msg = str(e)
+            if "429" in err_msg or "rate_limit" in err_msg.lower():
+                st.warning("Groq rate limit reached. Please wait a few seconds and try again.")
+            else:
+                st.error(f"Execution error: {err_msg}")
             st.stop()
 
     st.session_state["chat_history"].append(data)
@@ -77,6 +110,12 @@ if st.session_state["chat_history"]:
         df = pd.DataFrame(records)
         st.subheader(f"Query Results ({latest['row_count']} total rows)")
         st.dataframe(df, use_container_width=True)
+        st.download_button(
+            label="Download CSV",
+            data=df.to_csv(index=False).encode("utf-8"),
+            file_name="olist_query_results.csv",
+            mime="text/csv",
+        )
 
         num_cols = df.select_dtypes(include="number").columns.tolist()
         non_num_cols = [c for c in df.columns if c not in num_cols]

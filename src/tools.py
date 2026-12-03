@@ -1,10 +1,24 @@
 import json
+import os
+import urllib.request
 from pathlib import Path
 import duckdb
 import sqlglot
 from sqlglot import exp
 
 DB_PATH = Path("data/olist.duckdb")
+
+def ensure_db() -> None:
+    """Download olist.duckdb from DB_URL if it is not present locally."""
+    if DB_PATH.exists():
+        return
+    db_url = os.getenv("DB_URL", "").strip()
+    if not db_url:
+        raise FileNotFoundError(
+            f"{DB_PATH} not found and DB_URL environment variable is not set."
+        )
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    urllib.request.urlretrieve(db_url, DB_PATH)
 
 BLOCKED_AST_NODES = (
     exp.Drop,
