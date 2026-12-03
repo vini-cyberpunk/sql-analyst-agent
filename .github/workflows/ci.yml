@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install uv
-        uses: astral-sh/uv-setup@v5
+        uses: astral-sh/setup-uv@v5
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
@@ -38,12 +38,17 @@ jobs:
               CREATE TABLE order_payments (order_id VARCHAR, payment_sequential INT, payment_type VARCHAR, payment_installments INT, payment_value DOUBLE);
               CREATE TABLE products (product_id VARCHAR, product_category_name VARCHAR);
               CREATE TABLE order_reviews (review_id VARCHAR, order_id VARCHAR, review_score INT);
-              INSERT INTO orders VALUES ('o1', 'c1', 'delivered', '2018-01-10 10:00:00');
-              INSERT INTO customers VALUES ('c1', 'u1', '01001', 'sao paulo', 'SP');
-              INSERT INTO order_items VALUES ('o1', 1, 'p1', 's1', 120.0, 15.0);
-              INSERT INTO order_payments VALUES ('o1', 1, 'credit_card', 2, 135.0);
-              INSERT INTO products VALUES ('p1', 'beleza_saude');
-              INSERT INTO order_reviews VALUES ('r1', 'o1', 5);
+              INSERT INTO orders
+              SELECT '\''o'\'' || i, '\''c'\'' || ((i % 3) + 1), '\''delivered'\'', TIMESTAMP '\''2018-01-10 10:00:00'\''
+              FROM range(100) t(i);
+              INSERT INTO customers VALUES
+                  ('\''c1'\'', '\''u1'\'', '\''01001'\'', '\''sao paulo'\'', '\''SP'\''),
+                  ('\''c2'\'', '\''u2'\'', '\''20000'\'', '\''rio de janeiro'\'', '\''RJ'\''),
+                  ('\''c3'\'', '\''u3'\'', '\''30000'\'', '\''belo horizonte'\'', '\''MG'\'');
+              INSERT INTO order_items VALUES ('\''o0'\'', 1, '\''p1'\'', '\''s1'\'', 120.0, 15.0);
+              INSERT INTO order_payments VALUES ('\''o0'\'', 1, '\''credit_card'\'', 2, 135.0);
+              INSERT INTO products VALUES ('\''p1'\'', '\''beleza_saude'\'');
+              INSERT INTO order_reviews VALUES ('\''r1'\'', '\''o0'\'', 5);
           """)
           con.close()
           '
