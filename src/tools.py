@@ -6,19 +6,7 @@ import duckdb
 import sqlglot
 from sqlglot import exp
 
-DB_PATH = Path("data/olist.duckdb")
-
-def ensure_db() -> None:
-    """Download olist.duckdb from DB_URL if it is not present locally."""
-    if DB_PATH.exists():
-        return
-    db_url = os.getenv("DB_URL", "").strip()
-    if not db_url:
-        raise FileNotFoundError(
-            f"{DB_PATH} not found and DB_URL environment variable is not set."
-        )
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    urllib.request.urlretrieve(db_url, DB_PATH)
+DB_PATH = Path(__file__).resolve().parent.parent / "data" / "olist.duckdb"
 
 BLOCKED_AST_NODES = (
     exp.Drop,
@@ -33,8 +21,36 @@ BLOCKED_AST_NODES = (
 )
 
 
+def _get_db_url() -> str:
+    url = os.getenv("DB_URL", "").strip()
+    if url:
+        return url
+    try:
+        import streamlit as st
+
+        return str(st.secrets.get("DB_URL", "")).strip()
+    except Exception:
+        return ""
+
+
+def ensure_db() -> None:
+    """Download olist.duckdb from DB_URL if it is not present locally."""
+    if DB_PATH.exists():
+        return
+    db_url = _get_db_url()
+    if not db_url:
+        raise FileNotFoundError(
+            f"{DB_PATH} not found and DB_URL is not set in environment or Streamlit secrets."
+        )
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = DB_PATH.with_suffix(".duckdb.tmp")
+    urllib.request.urlretrieve(db_url, tmp_path)
+    tmp_path.replace(DB_PATH)
+
+
 def get_schema() -> str:
     """Return table names, columns, types, and 2 sample rows per table."""
+    ensure_db()
     con = duckdb.connect(str(DB_PATH), read_only=True)
     try:
         tables = [row[0] for row in con.execute("SHOW TABLES").fetchall()]
@@ -79,6 +95,7 @@ def validate_sql_ast(query: str) -> tuple[bool, str]:
 
 def run_sql(query: str, max_rows: int = 50) -> dict:
     """Execute a read-only SQL query against olist.duckdb with AST safety guardrails."""
+    ensure_db()
     is_valid, reason = validate_sql_ast(query)
     if not is_valid:
         return {"ok": False, "error": reason}
@@ -101,7 +118,6 @@ def run_sql(query: str, max_rows: int = 50) -> dict:
         return {"ok": False, "error": str(exc)}
     finally:
         con.close()
-
 
 if __name__ == "__main__":
     print("=== 1. SCHEMA PREVIEW (first 500 chars) ===")
