@@ -92,6 +92,8 @@ Earlier failure patterns:
 
 Earlier 50/50 and semantic-OFF reports were produced with different prompt versions; they are historical measurements, not controlled results for the current revision. Earlier GPT-OSS and Qwen results are also not directly comparable.
 
+Older H12 failures are historical as well: one GPT-OSS report was graded against a three-column target, while the current gold query expects category and average only; an older Qwen output collapsed the categories into one scalar. H12 passes strict matching in the current GPT-OSS 20B full run and in the current GPT-OSS 120B answerable-case run.
+
 | Historical model reference | Semantic context | Result | Note |
 |---|---|---:|---|
 | `openai/gpt-oss-120b` | ON | 49 / 50 | Earlier prompt/settings; not directly comparable |
