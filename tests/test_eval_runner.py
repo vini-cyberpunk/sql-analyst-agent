@@ -184,3 +184,67 @@ def test_run_benchmark_marks_provider_failure_interrupted(monkeypatch, tmp_path)
     assert saved["status"] == "interrupted"
     assert saved["completed_total"] == 0
     assert saved["overall_accuracy_pct"] is None
+
+
+def test_regrade_applies_current_query_normalizers(monkeypatch, tmp_path):
+    case = {
+        "id": "T03",
+        "category": "hard",
+        "question": "Show the cumulative running total monthly revenue.",
+        "gold_sql": "SELECT 1",
+    }
+    query = """
+        WITH monthly AS (
+            SELECT month, revenue FROM (VALUES
+                (DATE '2020-01-01', 100.0)
+            ) AS source(month, revenue)
+        )
+        SELECT month,
+               SUM(revenue) OVER (ORDER BY month) AS cumulative_revenue
+        FROM monthly
+    """
+    expected_rows = [("2020-01", 100.0, 100.0)]
+    captured_queries = []
+    monkeypatch.setattr(run_eval, "BENCHMARK_CASES", [case])
+    monkeypatch.setattr(run_eval, "_exec_gold", lambda *_: expected_rows)
+
+    def fake_exec_pred(sql):
+        captured_queries.append(sql)
+        return True, expected_rows, ""
+
+    monkeypatch.setattr(run_eval, "_exec_pred", fake_exec_pred)
+    report_path = tmp_path / "regrade.json"
+    report_path.write_text(
+        json.dumps(
+            {
+                "provider": "groq",
+                "model": "test-model",
+                "temperature": 0.0,
+                "max_attempts": 3,
+                "use_semantic_layer": True,
+                "records": [
+                    {
+                        "id": case["id"],
+                        "category": case["category"],
+                        "question": case["question"],
+                        "pred_sql": query,
+                        "passed": False,
+                        "exec_ok": True,
+                        "refused": False,
+                        "attempts": 1,
+                        "latency_s": 1.0,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    run_eval.regrade_results(str(report_path))
+    saved = json.loads(report_path.read_text(encoding="utf-8"))
+
+    assert "SELECT month, revenue," in captured_queries[0]
+    assert saved["records"][0]["passed"] is True
+    assert saved["records"][0]["strict_shape_passed"] is True
+    assert saved["records"][0]["pred_sql"] == captured_queries[0]
+    assert saved["regraded_with_current_sql_normalizers"] is True

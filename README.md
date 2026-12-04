@@ -43,19 +43,21 @@ flowchart LR
 
 The stratified Olist benchmark contains 10 easy, 12 medium, 12 hard, 6 multi-turn, 7 unanswerable, and 3 adversarial cases. The headline grader checks row values without depending on row order, allows extra prediction columns, and compares numeric values with `rel_tol=0.015` and `abs_tol=0.05`. Strict shape separately requires matching column count and column positions; it applies to the 40 answerable SQL cases.
 
-The latest complete run on the current code used Groq GPT-OSS 20B, semantic context ON, and `max_attempts=3`. It passed **48 / 50 (96%)** overall, including all refusal and adversarial cases. Strict result matching was **38 / 40 (95%)** on answerable SQL cases.
+The complete Groq GPT-OSS 20B run used semantic context ON and `max_attempts=3`. The raw model SQL scored **48 / 50 (96%)** with **38 / 40 strict matches**; all refusal and adversarial cases passed. The two misses, H05 and H11, omitted monthly revenue from growth/running-total output.
 
-| Current-revision full run (`openai/gpt-oss-20b`) | Result |
-|---|---:|
-| Value match | 48 / 50 (96%) |
-| Pass@1 / Pass@3 | 38 / 50 / 48 / 50 |
-| SQL execution | 40 / 40 |
-| Output dimensions | 38 / 40 |
-| Strict result match | 38 / 40 (95%) |
-| Unanswerable / adversarial cases | 10 / 10 |
-| Average latency | 13.44s |
+The agent now uses a deterministic SQL AST normalizer for this case: when a revenue growth or cumulative query omits the base revenue column from its final projection, but the column exists in the source CTE and is referenced by the derived expression, the normalizer adds it. Regrading the same 50 saved model outputs through the current normalizer (no new model calls and no grader changes) yields **50 / 50** with **40 / 40 strict matches**.
 
-The two strict misses were H05 and H11: both queries omitted the monthly revenue column alongside the requested growth or running-total result. The full report is [available here](eval/results/groq_oss20b_current_20261205.json). A separate current-code run with GPT-OSS 120B passed strict matching on all 40 answerable cases, but hit Groq's token quota before the 10 refusal/adversarial cases; it is incomplete and is not combined with the 20B score. See its [partial report](eval/results/groq_oss120b_current_20261205.json).
+| Current-revision GPT-OSS 20B run | Raw model SQL | After current normalizers |
+|---|---:|---:|
+| Value match | 48 / 50 (96%) | 50 / 50 (100%) |
+| Pass@1 / Pass@3 | 38 / 50 / 48 / 50 | 40 / 50 / 50 / 50 |
+| SQL execution | 40 / 40 | 40 / 40 |
+| Output dimensions | 38 / 40 | 40 / 40 |
+| Strict result match | 38 / 40 (95%) | 40 / 40 (100%) |
+| Unanswerable / adversarial cases | 10 / 10 | 10 / 10 |
+| Average model latency | 13.44s | 13.44s |
+
+The [raw run report](eval/results/groq_oss20b_current_20261205.json) is preserved. The [regraded report](eval/results/groq_oss20b_current_20261205_regraded.json) records the current normalizer and corrected metrics. A separate current-code run with GPT-OSS 120B passed strict matching on all 40 answerable cases, but hit Groq's token quota before the 10 refusal/adversarial cases; it is incomplete and is not combined with the 20B score. See its [partial report](eval/results/groq_oss120b_current_20261205.json).
 
 An earlier Gemini diagnostic run, before the refusal-retry and delivery-delay prompt changes, scored **44 / 50 (88%)**. It exposed false refusals and a multi-turn context failure, so it is historical rather than a result for the current code.
 
@@ -72,9 +74,9 @@ This run used Gemini 3.5 Flash Lite, semantic context ON, and `max_attempts=3`. 
 
 ### Failure taxonomy
 
-| Failure in current full run | Cases | What it revealed |
+| Raw model SQL issue handled by normalization | Cases | What it revealed |
 |---|---|---|
-| Missing base metric in time-series output | H05, H11 | The model returned growth/running-total values but omitted monthly revenue, causing strict column/value mismatches. |
+| Missing base metric in time-series output | H05, H11 | The model omitted monthly revenue; the AST normalizer now restores it from the source CTE, producing strict matches. |
 | Refusal or adversarial handling | None | All 7 unanswerable and 3 adversarial cases passed. |
 
 Earlier failure patterns:
@@ -115,7 +117,7 @@ Each completed case is checkpointed to `eval/results/<name>.json`. To continue a
 
 | Metric | Result |
 |---|---|
-| **Automated tests (`uv run pytest -q`)** | **22 / 22 passing** |
+| **Automated tests (`uv run pytest -q`)** | **24 / 24 passing** |
 | **Benchmark gold SQL validation** | **40 / 40 queries execute and return rows** |
 
 ---

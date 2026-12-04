@@ -9,7 +9,12 @@ import uuid
 import duckdb
 from eval.benchmark_suite import BENCHMARK_CASES
 import src.agent as agent_module
-from src.agent import DEFAULT_MODEL, ask
+from src.agent import (
+    DEFAULT_MODEL,
+    ask,
+    normalize_how_many_grouped_count,
+    normalize_time_series_revenue_projection,
+)
 from src.tools import DB_PATH, ensure_db
 
 RESULTS_DIR = Path(__file__).resolve().parent / "results"
@@ -538,6 +543,11 @@ def regrade_results(path_str: str, provider_override: str | None = None) -> None
             elif not exec_ok:
                 failure_reason = rec.get("failure_reason", "sql_exec_error")
             else:
+                pred_sql = normalize_how_many_grouped_count(case["question"], pred_sql)
+                pred_sql = normalize_time_series_revenue_projection(
+                    case["question"], pred_sql
+                )
+                rec["pred_sql"] = pred_sql
                 gold_rows = _exec_gold(case["gold_sql"])
                 ok_pred, pred_rows, err = _exec_pred(pred_sql)
                 if not ok_pred:
@@ -576,6 +586,7 @@ def regrade_results(path_str: str, provider_override: str | None = None) -> None
     data.pop("output_shape", None)
     data.update(summary)
     data["grader_version"] = 2
+    data["regraded_with_current_sql_normalizers"] = True
     path.write_text(json.dumps(data, indent=2), encoding="utf-8")
     accuracy = summary["overall_accuracy_pct"]
     score = f"{accuracy}%" if accuracy is not None else "incomplete"

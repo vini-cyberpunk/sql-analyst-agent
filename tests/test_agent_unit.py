@@ -1,3 +1,4 @@
+from datetime import date
 from types import SimpleNamespace
 
 import duckdb
@@ -110,6 +111,75 @@ def test_how_many_having_query_returns_one_total_row():
         "How many orders used multiple payment types by state?",
         grouped_query,
     ) == grouped_query
+
+
+def test_time_series_revenue_projection_includes_missing_base_metric():
+    cases = [
+        (
+            "Calculate the month-over-month revenue growth percentage.",
+            """
+                WITH monthly_rev AS (
+                    SELECT month, revenue FROM (VALUES
+                        (DATE '2020-01-01', 100.0),
+                        (DATE '2020-02-01', 120.0)
+                    ) AS monthly(month, revenue)
+                ), growth AS (
+                    SELECT month, revenue,
+                           LAG(revenue) OVER (ORDER BY month) AS prev_rev
+                    FROM monthly_rev
+                )
+                SELECT month,
+                       ROUND((revenue - prev_rev) / prev_rev * 100, 2) AS growth_percent
+                FROM growth
+                ORDER BY month
+            """,
+            [
+                (date(2020, 1, 1), 100.0, None),
+                (date(2020, 2, 1), 120.0, 20.0),
+            ],
+        ),
+        (
+            "Show the cumulative running total monthly revenue.",
+            """
+                WITH monthly_rev AS (
+                    SELECT month, revenue FROM (VALUES
+                        (DATE '2020-01-01', 100.0),
+                        (DATE '2020-02-01', 120.0)
+                    ) AS monthly(month, revenue)
+                )
+                SELECT month,
+                       ROUND(SUM(revenue) OVER (ORDER BY month), 2) AS cumulative_revenue
+                FROM monthly_rev
+                ORDER BY month
+            """,
+            [
+                (date(2020, 1, 1), 100.0, 100.0),
+                (date(2020, 2, 1), 120.0, 220.0),
+            ],
+        ),
+    ]
+
+    connection = duckdb.connect(":memory:")
+    try:
+        for question, query, expected_rows in cases:
+            normalized_query = agent_module.normalize_time_series_revenue_projection(
+                question, query
+            )
+            assert connection.execute(normalized_query).fetchall() == expected_rows
+            assert (
+                agent_module.normalize_time_series_revenue_projection(
+                    question, normalized_query
+                )
+                == normalized_query
+            )
+        assert (
+            agent_module.normalize_time_series_revenue_projection(
+                "Show monthly orders by date.", cases[0][1]
+            )
+            == cases[0][1]
+        )
+    finally:
+        connection.close()
 
 
 def test_refusal_gets_one_schema_recheck(monkeypatch):

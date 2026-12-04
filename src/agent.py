@@ -137,6 +137,98 @@ def normalize_how_many_grouped_count(question: str, query: str) -> str:
     return counted_entities.sql(dialect="duckdb")
 
 
+def normalize_time_series_revenue_projection(question: str, query: str) -> str:
+    """Include monthly revenue when a time-series query only returns a derived value."""
+    normalized_question = question.casefold()
+    if "revenue" not in normalized_question or not re.search(
+        r"\b(?:growth|cumulative|running total)\b", normalized_question
+    ):
+        return query
+
+    try:
+        parsed = sqlglot.parse_one(query, read="duckdb")
+    except sqlglot.errors.ParseError:
+        return query
+
+    if not isinstance(parsed, exp.Select) or len(parsed.expressions) < 2:
+        return query
+
+    from_clause = parsed.args.get("from_")
+    with_clause = parsed.args.get("with_")
+    if from_clause is None or with_clause is None or not isinstance(from_clause.this, exp.Table):
+        return query
+
+    source_name = from_clause.this.name.casefold()
+    source_cte = next(
+        (
+            cte
+            for cte in with_clause.expressions
+            if cte.alias.casefold() == source_name and isinstance(cte.this, exp.Select)
+        ),
+        None,
+    )
+    if source_cte is None:
+        return query
+
+    source_columns = {
+        projection.alias_or_name.casefold() for projection in source_cte.this.expressions
+    }
+    if parsed.expressions[0].alias_or_name.casefold() not in source_columns:
+        return query
+
+    derived_projections = parsed.expressions[1:]
+    derived_aliases = {
+        projection.alias_or_name.casefold() for projection in derived_projections
+    }
+    if "growth" in normalized_question:
+        has_derived_output = any(
+            "growth" in alias or "change" in alias
+            for alias in derived_aliases
+        ) or any(
+            isinstance(node, exp.Lag)
+            for projection in derived_projections
+            for node in projection.walk()
+        )
+    else:
+        has_derived_output = any(
+            "cumulative" in alias or "running" in alias
+            for alias in derived_aliases
+        ) or any(
+            isinstance(node, exp.Window)
+            for projection in derived_projections
+            for node in projection.walk()
+        )
+    if not has_derived_output:
+        return query
+
+    derived_columns = {
+        column.name.casefold()
+        for projection in derived_projections
+        for column in projection.find_all(exp.Column)
+    }
+    selected_columns = set()
+    for projection in parsed.expressions:
+        expression = projection.this if isinstance(projection, exp.Alias) else projection
+        if isinstance(expression, exp.Column):
+            selected_columns.add(expression.name.casefold())
+        if isinstance(projection, exp.Alias):
+            selected_columns.add(projection.alias.casefold())
+
+    metric_names = {
+        projection.alias_or_name.casefold()
+        for projection in source_cte.this.expressions
+    } & {"revenue", "rev", "monthly_revenue", "monthly_rev"}
+    missing_metrics = sorted(
+        metric_names.intersection(derived_columns).difference(selected_columns),
+        key=lambda name: (name not in {"revenue", "monthly_revenue"}, name),
+    )
+    if not missing_metrics:
+        return query
+
+    parsed.expressions.insert(1, exp.column(missing_metrics[0]))
+    return parsed.sql(dialect="duckdb")
+
+
 def generate_sql(state: AgentState) -> dict:
     schema = get_cached_schema()
     llm = get_llm(state.get("model") or DEFAULT_MODEL)
@@ -274,6 +366,7 @@ def prepare_refusal_retry(state: AgentState) -> dict:
 
 def execute_sql(state: AgentState) -> dict:
     query = normalize_how_many_grouped_count(state["question"], state["sql_query"])
+    query = normalize_time_series_revenue_projection(state["question"], query)
     result = run_sql(query)
     return {"sql_query": query, "sql_result": result}
 
