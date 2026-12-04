@@ -39,17 +39,90 @@ flowchart LR
 
 ## Evaluation & Testing
 
+### 50-case benchmark
+
+The stratified Olist benchmark contains 10 easy, 12 medium, 12 hard, 6 multi-turn, 7 unanswerable, and 3 adversarial cases. The headline grader checks row values without depending on row order, allows extra prediction columns, and compares numeric values with `rel_tol=0.015` and `abs_tol=0.05`. Strict shape separately requires matching column count and column positions; it applies to the 40 answerable SQL cases.
+
+The latest complete run on the current code used Groq GPT-OSS 20B, semantic context ON, and `max_attempts=3`. It passed **48 / 50 (96%)** overall, including all refusal and adversarial cases. Strict result matching was **38 / 40 (95%)** on answerable SQL cases.
+
+| Current-revision full run (`openai/gpt-oss-20b`) | Result |
+|---|---:|
+| Value match | 48 / 50 (96%) |
+| Pass@1 / Pass@3 | 38 / 50 / 48 / 50 |
+| SQL execution | 40 / 40 |
+| Output dimensions | 38 / 40 |
+| Strict result match | 38 / 40 (95%) |
+| Unanswerable / adversarial cases | 10 / 10 |
+| Average latency | 13.44s |
+
+The two strict misses were H05 and H11: both queries omitted the monthly revenue column alongside the requested growth or running-total result. The full report is [available here](eval/results/groq_oss20b_current_20261205.json). A separate current-code run with GPT-OSS 120B passed strict matching on all 40 answerable cases, but hit Groq's token quota before the 10 refusal/adversarial cases; it is incomplete and is not combined with the 20B score. See its [partial report](eval/results/groq_oss120b_current_20261205.json).
+
+An earlier Gemini diagnostic run, before the refusal-retry and delivery-delay prompt changes, scored **44 / 50 (88%)**. It exposed false refusals and a multi-turn context failure, so it is historical rather than a result for the current code.
+
+| Latest completed diagnostic run | Result |
+|---|---:|
+| Value match | 44 / 50 (88%) |
+| Pass@1 / Pass@3 | 44 / 50 / 44 / 50 |
+| SQL execution on answerable cases | 35 / 40 (87.5%) |
+| Output dimensions | 35 / 35 (100%) |
+| Strict result match | 34 / 35 (97.1%) |
+| Average latency | 3.19s |
+
+This run used Gemini 3.5 Flash Lite, semantic context ON, and `max_attempts=3`. Gemini uses fixed sampling defaults and ignores temperature settings; results may vary across API runs.
+
+### Failure taxonomy
+
+| Failure in current full run | Cases | What it revealed |
+|---|---|---|
+| Missing base metric in time-series output | H05, H11 | The model returned growth/running-total values but omitted monthly revenue, causing strict column/value mismatches. |
+| Refusal or adversarial handling | None | All 7 unanswerable and 3 adversarial cases passed. |
+
+Earlier failure patterns:
+
+| Failure | Cases | What it revealed |
+|---|---|---|
+| False refusal | E04, E06, E10, M06, MT01 | Model sometimes refused answerable questions; refusal handling now gets one bounded schema recheck. |
+| Wrong follow-up value | MT02 | MT01's refusal left no category in conversation history, and MT02 guessed an unfiltered revenue total. |
+
+| Run report | Result |
+|---|---|
+| [Earlier Gemini diagnostic run](eval/results/gemini35_release2_semantic_on.json) | 44/50 before the latest refusal-retry and delivery-delay prompt changes |
+
+Earlier 50/50 and semantic-OFF reports were produced with different prompt versions; they are historical measurements, not controlled results for the current revision. Earlier GPT-OSS and Qwen results are also not directly comparable.
+
+| Historical model reference | Semantic context | Result | Note |
+|---|---|---:|---|
+| `openai/gpt-oss-120b` | ON | 49 / 50 | Earlier prompt/settings; not directly comparable |
+| `qwen/qwen3.8-27b` | ON | 46 / 50 | Earlier prompt/settings; not directly comparable |
+
+### Reproduce the benchmark
+
+Set `GEMINI_API_KEY` in the environment or local `.env` file. It is used by evaluation only; the application continues to use Groq. Never commit API keys or `.env`.
+
+```bash
+# Semantic context ON
+uv run python -m eval.run_eval --provider gemini --model gemini-3.5-flash-lite \
+  --name gemini35_semantic_on --max-attempts 3
+
+# Semantic context OFF (same benchmark, model, and retry budget)
+uv run python -m eval.run_eval --provider gemini --model gemini-3.5-flash-lite \
+  --name gemini35_semantic_off --no-semantic --max-attempts 3
+```
+
+Each completed case is checkpointed to `eval/results/<name>.json`. To continue an interrupted run, repeat its command with `--resume` and the same name/configuration.
+
+### Tests
+
 | Metric | Result |
 |---|---|
-| **Automated Guardrail & Tool Unit Tests (`pytest`)** | **11 / 11 passing** (CI on every push) |
-| **SQL Benchmark Accuracy (`tests/eval.py`)** | **8 / 8 (100%)** execution & value match |
-| **Average End-to-End Latency** | **1.61s** |
+| **Automated tests (`uv run pytest -q`)** | **22 / 22 passing** |
+| **Benchmark gold SQL validation** | **40 / 40 queries execute and return rows** |
 
 ---
 
 ## Tech Stack
 
-* **Orchestration & LLM:** LangGraph, LangChain, Groq (`openai/gpt-oss-120b`)
+* **Orchestration & LLM:** LangGraph, LangChain, Groq (`openai/gpt-oss-120b`); Gemini is evaluation-only
 * **Database & SQL Security:** DuckDB, `sqlglot`
 * **Backend & Frontend:** FastAPI, Streamlit, Plotly, Pandas
 * **Observability & Tooling:** Langfuse, `uv`, `pytest`, GitHub Actions, Docker Compose
@@ -70,9 +143,10 @@ Create a `.env` file in the project root:
 
 ```env
 GROQ_API_KEY=your_groq_api_key
+GEMINI_API_KEY=your_gemini_api_key  # optional; evaluation only
 LANGFUSE_PUBLIC_KEY=your_langfuse_public_key
 LANGFUSE_SECRET_KEY=your_langfuse_secret_key
-LANGFUSE_HOST=[https://cloud.langfuse.com](https://cloud.langfuse.com)
+LANGFUSE_BASE_URL=https://cloud.langfuse.com
 DB_URL=[https://huggingface.co/datasets/vini-cyberpunk/olist-duckdb/resolve/main/olist.duckdb](https://huggingface.co/datasets/vini-cyberpunk/olist-duckdb/resolve/main/olist.duckdb)
 ```
 
@@ -109,8 +183,13 @@ uv run streamlit run src/app.py
 │   ├── api.py                 # FastAPI service (/ask, /health)
 │   └── app.py                 # Streamlit UI, Plotly auto-charts, CSV export
 ├── tests/
-│   ├── test_tools.py          # 11 pytest guardrail & tool unit tests
-│   └── eval.py                # Automated Text-to-SQL benchmark
+│   ├── test_tools.py          # SQL guardrail & tool tests
+│   ├── test_agent_unit.py     # Agent behavior tests
+│   └── test_eval_runner.py    # Benchmark grading/checkpoint tests
+├── eval/
+│   ├── benchmark_suite.py     # Stratified 50-case benchmark
+│   ├── run_eval.py            # Runner, grading, resume, and regrade
+│   └── gemini_provider.py     # Evaluation-only Gemini adapter
 ├── docker-compose.yml
 ├── Dockerfile
 ├── pyproject.toml

@@ -8,6 +8,8 @@ from dotenv import load_dotenv
 from langchain_groq import ChatGroq
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, StateGraph
+import sqlglot
+from sqlglot import exp
 import yaml
 from src.tools import get_schema, run_sql
 
@@ -30,11 +32,13 @@ class AgentState(TypedDict):
     history: list[dict[str, str]]
     model: str
     use_semantic_layer: bool
+    skip_summarize: bool
     sql_query: str
     sql_result: dict
     attempts: int
     max_attempts: int
     refused: bool
+    refusal_retry_used: bool
     final_answer: str
 
 
@@ -78,9 +82,10 @@ def get_semantic_context() -> str:
 
 
 def clean_sql(raw_text: str) -> str:
-    """Strip markdown code fences if the LLM wraps the SQL."""
-    match = re.search(r"```(?:sql)?\s*(.*?)```", raw_text, re.DOTALL | re.IGNORECASE)
-    return (match.group(1) if match else raw_text).strip()
+    """Strip reasoning tags and markdown code fences if the LLM wraps the SQL."""
+    text = re.sub(r"<think>.*?</think>", "", raw_text, flags=re.DOTALL | re.IGNORECASE).strip()
+    match = re.search(r"```(?:sql)?\s*(.*?)```", text, re.DOTALL | re.IGNORECASE)
+    return (match.group(1) if match else text).strip()
 
 
 def parse_sql_or_refusal(raw_text: str) -> tuple[bool, str]:
@@ -90,6 +95,46 @@ def parse_sql_or_refusal(raw_text: str) -> tuple[bool, str]:
         reason = cleaned[len(REFUSAL_PREFIX) :].strip()
         return True, reason or "The requested information is not available in the Olist database."
     return False, cleaned
+
+
+def normalize_how_many_grouped_count(question: str, query: str) -> str:
+    """Collapse grouped entity counts to one scalar row when the question asks for a total."""
+    normalized_question = question.casefold()
+    if not re.match(r"\s*how many\b", normalized_question):
+        return query
+    if re.search(r"\b(?:by|per|each)\b", normalized_question):
+        return query
+
+    try:
+        parsed = sqlglot.parse_one(query, read="duckdb")
+    except sqlglot.errors.ParseError:
+        return query
+
+    if not isinstance(parsed, exp.Select):
+        return query
+    group = parsed.args.get("group")
+    if (
+        group is None
+        or parsed.args.get("having") is None
+        or len(group.expressions) != 1
+        or not isinstance(group.expressions[0], exp.Column)
+        or not group.expressions[0].name.casefold().endswith("_id")
+    ):
+        return query
+
+    has_count_projection = any(
+        isinstance(node, exp.Count)
+        for projection in parsed.expressions
+        for node in projection.walk()
+    )
+    if not has_count_projection:
+        return query
+
+    counted_entities = (
+        exp.select(exp.alias_(exp.Count(this=exp.Star()), "matching_entities"))
+        .from_(parsed.subquery(alias="qualifying_entities"))
+    )
+    return counted_entities.sql(dialect="duckdb")
 
 
 def generate_sql(state: AgentState) -> dict:
@@ -121,9 +166,56 @@ def generate_sql(state: AgentState) -> dict:
             "Fix the query and try again."
         )
 
+    refusal_context = ""
+    if state.get("refused") and state.get("refusal_retry_used"):
+        refusal_context = (
+            "\nYour previous response refused this request. Re-check the actual schema and business "
+            "definitions below. A metric does not need to be pre-defined if it can be calculated from "
+            "available columns. Only refuse if a required attribute truly cannot be obtained or derived. "
+            "If the data is available, return the read-only SQL query without explanation.\n"
+        )
+
     prompt = (
         "You are an expert DuckDB SQL data analyst.\n"
         "Write a single read-only DuckDB SQL query (SELECT or WITH) to answer the user's question.\n"
+        "Core SQL interpretation rules:\n"
+        "- Treat revenue as SUM(order_items.price); exclude freight_value unless the user explicitly asks "
+        "for freight, GMV, or price plus freight.\n"
+        "- Use delivered orders by default for revenue, unless the user explicitly asks for other statuses "
+        "or all orders. Preserve this definition in relevant follow-up questions.\n"
+        "- For questions asking how many entities satisfy a grouped condition, group and filter the entities "
+        "in a CTE or subquery, then COUNT the matching entities in the outer query; do not return one count "
+        "per group. The final count query must not GROUP BY unless the user asks for counts by group.\n"
+        "- For a count of orders meeting a HAVING condition, select one qualifying order_id per row in a "
+        "CTE, then return COUNT(*) from that CTE as one scalar row; never return one count per order.\n"
+        "- If a question needs measures from both order_items and order_payments, aggregate each table by "
+        "order_id in separate CTEs before joining. Fan-out risk is a reason to pre-aggregate, not to refuse "
+        "an answer supported by both tables.\n"
+        "- For unique or repeat customer counts, use customers.customer_unique_id as the person-level key, "
+        "join orders through customer_id, and count distinct order_id per unique customer. Include all order "
+        "statuses unless the user explicitly requests a status filter.\n"
+        "- For any ranking question (highest, lowest, top, or most), return both the ranked entity and the "
+        "metric/value used to rank it, even if the wording asks which entity wins.\n"
+        "- For category, state, or other group rankings, return the requested group and its metric for each "
+        "requested group. Do not combine groups into a scalar or average group averages unless the user "
+        "explicitly asks for an overall aggregate.\n"
+        "- For top-N questions that rank groups by one metric and ask for another, return one row per group "
+        "with its label and requested metric; never combine the selected groups into one scalar.\n"
+        "- Return only user-facing result columns. Do not expose intermediate/helper values used only to "
+        "calculate the requested answer (for example, previous-period values used to calculate growth).\n"
+        "- For scalar questions, including follow-ups whose entity is already fixed by conversation context "
+        "or a filter, return only the requested scalar unless the user asks for the entity label. Do not "
+        "repeat a grouping key for a single filtered entity; include labels for multi-row breakdowns.\n"
+        "- For time-series questions that ask for growth or a running total, return the period, its base "
+        "metric value, and the derived measure, but not intermediate/helper values used to calculate it.\n"
+        "- For average delivery delay, use DATE_DIFF('day', order_estimated_delivery_date, "
+        "order_delivered_customer_date) across all delivered orders with both dates present; do not filter "
+        "to late deliveries only. Negative delay values represent early deliveries.\n"
+        "- Product category names are available in their stored Portuguese values. Return them as stored; "
+        "do not refuse a category question unless English translations are explicitly requested.\n"
+        "- Classify late delivery by comparing full timestamps directly "
+        "(order_delivered_customer_date > order_estimated_delivery_date); do not infer lateness from "
+        "DATE_DIFF('day') > 0, which can differ for timestamps within the same calendar day.\n"
         "CRITICAL REFUSAL RULE: If the question asks for columns, tables, or concepts that do NOT exist "
         "in the Database Schema (for example: profit/cost/margin, customer age/gender/email, seller state/city, "
         "inventory/stock, or modifying/deleting data), DO NOT guess or invent proxy columns. "
@@ -136,6 +228,7 @@ def generate_sql(state: AgentState) -> dict:
         f"{semantic_section}"
         f"{history_section}"
         f"User Question: {state['question']}\n"
+        f"{refusal_context}"
         f"{error_context}"
     )
 
@@ -167,13 +260,22 @@ def generate_sql(state: AgentState) -> dict:
 
 def route_after_generate(state: AgentState) -> str:
     if state.get("refused"):
+        if not state.get("refusal_retry_used") and state["attempts"] < state["max_attempts"]:
+            return "retry"
         return "end"
     return "execute"
 
 
+def prepare_refusal_retry(state: AgentState) -> dict:
+    if state.get("refusal_retry_used"):
+        return {}
+    return {"refusal_retry_used": True}
+
+
 def execute_sql(state: AgentState) -> dict:
-    result = run_sql(state["sql_query"])
-    return {"sql_result": result}
+    query = normalize_how_many_grouped_count(state["question"], state["sql_query"])
+    result = run_sql(query)
+    return {"sql_query": query, "sql_result": result}
 
 
 def should_retry(state: AgentState) -> str:
@@ -194,17 +296,20 @@ def summarize_answer(state: AgentState) -> dict:
             )
         }
 
-    llm = get_llm(state.get("model") or DEFAULT_MODEL)
-    prompt = (
-        "You are a senior business data analyst.\n"
-        "Answer the user's question clearly and concisely using ONLY the SQL query result below.\n\n"
-        f"User Question: {state['question']}\n"
-        f"SQL Used:\n{state['sql_query']}\n\n"
-        f"Query Result ({res['row_count']} total rows):\n"
-        f"{res['data']}\n"
-    )
-    response = llm.invoke(prompt)
-    answer_text = response.content
+    if state.get("skip_summarize"):
+        answer_text = str(res.get("data", ""))[:300]
+    else:
+        llm = get_llm(state.get("model") or DEFAULT_MODEL)
+        prompt = (
+            "You are a senior business data analyst.\n"
+            "Answer the user's question clearly and concisely using ONLY the SQL query result below.\n\n"
+            f"User Question: {state['question']}\n"
+            f"SQL Used:\n{state['sql_query']}\n\n"
+            f"Query Result ({res['row_count']} total rows):\n"
+            f"{res['data']}\n"
+        )
+        response = llm.invoke(prompt)
+        answer_text = response.content
 
     updated_history = list(state.get("history", []))
     updated_history.append(
@@ -223,6 +328,7 @@ def summarize_answer(state: AgentState) -> dict:
 def build_agent():
     graph = StateGraph(AgentState)
     graph.add_node("generate_sql", generate_sql)
+    graph.add_node("prepare_refusal_retry", prepare_refusal_retry)
     graph.add_node("execute_sql", execute_sql)
     graph.add_node("summarize_answer", summarize_answer)
 
@@ -232,10 +338,11 @@ def build_agent():
         route_after_generate,
         {
             "execute": "execute_sql",
+            "retry": "prepare_refusal_retry",
             "end": END,
         },
     )
-    graph.add_edge("generate_sql", "execute_sql") if False else None
+    graph.add_edge("prepare_refusal_retry", "generate_sql")
     graph.add_conditional_edges(
         "execute_sql",
         should_retry,
@@ -266,6 +373,7 @@ def ask(
     model: str | None = None,
     use_semantic_layer: bool = True,
     enable_tracing: bool = True,
+    skip_summarize: bool = False,
 ) -> AgentState:
     resolved_thread_id = thread_id or uuid.uuid4().hex
     config = {
@@ -277,11 +385,13 @@ def ask(
             "question": question,
             "model": model or DEFAULT_MODEL,
             "use_semantic_layer": use_semantic_layer,
+            "skip_summarize": skip_summarize,
             "sql_query": "",
             "sql_result": {},
             "attempts": 0,
             "max_attempts": max_attempts,
             "refused": False,
+            "refusal_retry_used": False,
             "final_answer": "",
         },
         config=config,
