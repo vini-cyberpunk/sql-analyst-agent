@@ -13,3 +13,16 @@ data/raw
 *.duckdb
 .agents/
 .claude/
+
+# Keep only the benchmark reports linked in the README
+eval/results/*.json
+!eval/results/groq_oss120b_current_20261205.json
+!eval/results/groq_oss20b_current_20261205.json
+!eval/results/groq_oss20b_current_20261205_regraded.json
+
+# Legacy local evaluation files; use eval/run_eval.py for current benchmarks
+tests/eval.py
+tests/eval_results.json
+
+# Test-run cache
+.pytest_cache/
