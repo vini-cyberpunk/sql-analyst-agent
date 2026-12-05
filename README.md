@@ -92,8 +92,6 @@ Earlier failure patterns:
 
 Earlier 50/50 and semantic-OFF reports were produced with different prompt versions; they are historical measurements, not controlled results for the current revision. Earlier GPT-OSS and Qwen results are also not directly comparable.
 
-Older H12 failures are historical as well: one GPT-OSS report was graded against a three-column target, while the current gold query expects category and average only; an older Qwen output collapsed the categories into one scalar. H12 passes strict matching in the current GPT-OSS 20B full run and in the current GPT-OSS 120B answerable-case run.
-
 | Historical model reference | Semantic context | Result | Note |
 |---|---|---:|---|
 | `openai/gpt-oss-120b` | ON | 49 / 50 | Earlier prompt/settings; not directly comparable |
@@ -138,7 +136,7 @@ Each completed case is checkpointed to `eval/results/<name>.json`. To continue a
 ### 1. Local Setup (with `uv`)
 
 ```bash
-git clone [https://github.com/vini-cyberpunk/sql-analyst-agent.git](https://github.com/vini-cyberpunk/sql-analyst-agent.git)
+git clone https://github.com/vini-cyberpunk/sql-analyst-agent.git
 cd sql-analyst-agent
 uv sync --dev
 ```
@@ -151,7 +149,7 @@ GEMINI_API_KEY=your_gemini_api_key  # optional; evaluation only
 LANGFUSE_PUBLIC_KEY=your_langfuse_public_key
 LANGFUSE_SECRET_KEY=your_langfuse_secret_key
 LANGFUSE_BASE_URL=https://cloud.langfuse.com
-DB_URL=[https://huggingface.co/datasets/vini-cyberpunk/olist-duckdb/resolve/main/olist.duckdb](https://huggingface.co/datasets/vini-cyberpunk/olist-duckdb/resolve/main/olist.duckdb)
+DB_URL=https://huggingface.co/datasets/vini-cyberpunk/olist-duckdb/resolve/main/olist.duckdb
 ```
 
 Run the test suite:
