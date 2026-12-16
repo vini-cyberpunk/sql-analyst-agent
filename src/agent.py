@@ -20,7 +20,7 @@ except ImportError:
 
 load_dotenv()
 
-DEFAULT_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+DEFAULT_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
 METRICS_PATH = Path(__file__).resolve().parent / "metrics.yaml"
 REFUSAL_PREFIX = "CANNOT_ANSWER:"
 

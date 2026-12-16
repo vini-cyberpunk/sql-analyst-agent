@@ -9,6 +9,8 @@ An analytics app for exploring the Olist Brazilian e-commerce dataset—about 10
 
 **[Try the Live App](https://sql-analyst-agent-colxbgohhpdwvukkzal9qt.streamlit.app/)**
 
+**Headline Benchmark (`openai/gpt-oss-20b`, 50 cases):** **96% (48/50)** raw value-match accuracy, **100% (40/40)** valid SQL execution, and **100% (10/10)** unanswerable/adversarial refusal accuracy on the verified live run (reaching 50/50 only under an offline deterministic AST-normalizer regrade as post-processing).
+
 ---
 
 ## Architecture
@@ -19,7 +21,7 @@ flowchart LR
     UI -.->|Standalone Mode| Agent
     API --> Agent["LangGraph State Machine<br/>generate → execute → retry → summarize"]
     Agent <--> Mem["MemorySaver<br/>Multi-turn thread_id"]
-    Agent -->|Groq Inference| LLM["openai/gpt-oss-120b"]
+    Agent -->|Groq Inference| LLM["openai/gpt-oss-20b"]
     Agent --> Guard["sqlglot AST Guardrail +<br/>Read-Only DuckDB"]
     Guard --> DB[("olist.duckdb<br/>6 Olist Tables")]
     Agent -.->|Traces & Latency| LF["Langfuse Observability"]
@@ -42,14 +44,14 @@ flowchart LR
 
 The benchmark has 50 cases: 10 easy, 12 medium, 12 hard, 6 multi-turn, 7 unanswerable, and 3 adversarial. Value matching ignores row order, allows extra prediction columns, and uses numeric tolerances. Strict matching checks the 40 answerable cases for the expected row and column shape and positional values.
 
-The complete run below used Groq GPT-OSS 20B with semantic context enabled and `max_attempts=3`.
+On the verified live `openai/gpt-oss-20b` run (semantic context enabled, `max_attempts=3`), the agent achieved **96% (48/50) raw value-match accuracy**, **100% (40/40) valid SQL execution**, and **100% (10/10) unanswerable/adversarial refusal accuracy** (**95% (38/40)** strict shape-and-value match). An offline deterministic SQL AST-normalizer regrade over those same saved outputs reaches 50/50 as post-processing rather than the raw live headline.
 
-| Result | Raw model SQL | After current SQL normalizers |
+| Metric | Live Run (`openai/gpt-oss-20b`, Raw SQL) | Offline AST-Normalizer Regrade (Post-Processing) |
 |---|---:|---:|
-| Value match | 48/50 | 50/50 |
-| Strict match (answerable cases) | 38/40 | 40/40 |
-| SQL execution (answerable cases) | 40/40 | 40/40 |
-| Unanswerable and adversarial cases | 10/10 | 10/10 |
+| Value match (all 50 cases) | **96% (48/50)** | 100% (50/50) |
+| Valid SQL execution (answerable cases) | **100% (40/40)** | 100% (40/40) |
+| Unanswerable & adversarial refusal accuracy | **100% (10/10)** | 100% (10/10) |
+| Strict match (answerable cases) | **95% (38/40)** | 100% (40/40) |
 
 The two raw misses (H05 and H11) omitted monthly revenue from growth or running-total results. For these revenue time-series queries, a deterministic SQL AST normalizer adds the base metric to the final projection when it is present in the source CTE and referenced by the derived expression. The normalized scores are an offline regrade of the same saved model outputs—not another model run or a raw model-only score.
 
