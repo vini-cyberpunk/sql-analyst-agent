@@ -20,7 +20,7 @@ jobs:
 
       - name: Wake Streamlit app
         env:
-          APP_URL: https://sql-analyst-agent-colxbgohhpdwvukkzal9qt.streamlit.app
+          APP_URL: https://olist-text2sql-agent.streamlit.app
         run: |
           python - <<'EOF'
           import os

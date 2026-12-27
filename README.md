@@ -1,13 +1,13 @@
 # Olist SQL Analyst Agent
 
 [![CI](https://github.com/vini-cyberpunk/sql-analyst-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/vini-cyberpunk/sql-analyst-agent/actions/workflows/ci.yml)
-[![Live Demo](https://img.shields.io/badge/Live%20Demo-Streamlit-FF4B4B?logo=streamlit&logoColor=white)](https://sql-analyst-agent-colxbgohhpdwvukkzal9qt.streamlit.app/)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Streamlit-FF4B4B?logo=streamlit&logoColor=white)](https://olist-text2sql-agent.streamlit.app/)
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
 
 An analytics app for exploring the Olist Brazilian e-commerce dataset—about 100,000 orders across six relational tables—using questions written in plain English. It generates SQL, checks and runs it against DuckDB, and presents the results with follow-up context, charts, and CSV downloads.
 
-**[Try the Live App](https://sql-analyst-agent-colxbgohhpdwvukkzal9qt.streamlit.app/)**
+**[Try the Live App](https://olist-text2sql-agent.streamlit.app/)**
 
 **Headline Benchmark (`openai/gpt-oss-20b`, 50 cases):** **96% (48/50)** raw value-match accuracy, **100% (40/40)** valid SQL execution, and **100% (10/10)** unanswerable/adversarial refusal accuracy on the verified live run (reaching 50/50 only under an offline deterministic AST-normalizer regrade as post-processing).
 
