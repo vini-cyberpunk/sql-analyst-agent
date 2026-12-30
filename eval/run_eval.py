@@ -15,14 +15,14 @@ from src.agent import (
     normalize_how_many_grouped_count,
     normalize_time_series_revenue_projection,
 )
-from src.tools import DB_PATH, ensure_db
+from src.tools import DB_PATH, connect_readonly, ensure_db, validate_sql_ast
 
 RESULTS_DIR = Path(__file__).resolve().parent / "results"
 
 
 def _exec_gold(sql: str) -> list[tuple]:
     ensure_db()
-    con = duckdb.connect(str(DB_PATH), read_only=True)
+    con = connect_readonly()
     try:
         df = con.execute(sql).fetchdf()
         return [tuple(row) for row in df.itertuples(index=False, name=None)]
@@ -31,8 +31,11 @@ def _exec_gold(sql: str) -> list[tuple]:
 
 
 def _exec_pred(sql: str) -> tuple[bool, list[tuple], str]:
+    is_valid, reason = validate_sql_ast(sql)
+    if not is_valid:
+        return False, [], reason
     ensure_db()
-    con = duckdb.connect(str(DB_PATH), read_only=True)
+    con = connect_readonly()
     try:
         df = con.execute(sql.strip().rstrip(";")).fetchdf()
         return True, [tuple(row) for row in df.itertuples(index=False, name=None)], ""

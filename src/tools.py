@@ -8,6 +8,46 @@ from sqlglot import exp
 
 DB_PATH = Path(__file__).resolve().parent.parent / "data" / "olist.duckdb"
 
+ALLOWED_TABLES = frozenset(
+    {
+        "orders",
+        "customers",
+        "order_items",
+        "order_payments",
+        "order_reviews",
+        "products",
+    }
+)
+
+BLOCKED_FUNCTION_PREFIXES = (
+    "read_",
+    "duckdb_",
+    "pragma_",
+    "sqlite_",
+    "postgres_",
+    "mysql_",
+    "excel_",
+    "st_read",
+    "parquet_",
+    "csv_",
+    "json_",
+    "ndjson_",
+    "iceberg_",
+    "delta_",
+)
+
+BLOCKED_FUNCTIONS = frozenset(
+    {
+        "glob",
+        "getenv",
+        "current_setting",
+        "sniff_csv",
+        "list_files",
+        "query",
+        "query_table",
+    }
+)
+
 BLOCKED_AST_NODES = (
     exp.Drop,
     exp.Delete,
@@ -19,6 +59,19 @@ BLOCKED_AST_NODES = (
     exp.Attach,
     exp.Command,
 )
+
+
+def connect_readonly() -> duckdb.DuckDBPyConnection:
+    """Open olist.duckdb read-only with external file/network access disabled."""
+    return duckdb.connect(
+        str(DB_PATH),
+        read_only=True,
+        config={
+            "enable_external_access": False,
+            "lock_configuration": True,
+            "threads": 2,
+        },
+    )
 
 
 def _get_db_url() -> str:
@@ -68,7 +121,7 @@ def get_schema() -> str:
 
 
 def validate_sql_ast(query: str) -> tuple[bool, str]:
-    """Validate that a query is a single read-only SELECT or WITH statement via AST."""
+    """Validate that a query is a single read-only SELECT or WITH statement over Olist tables."""
     cleaned = query.strip()
     if not cleaned:
         return False, "Empty SQL query."
@@ -86,22 +139,44 @@ def validate_sql_ast(query: str) -> tuple[bool, str]:
     if not isinstance(stmt, (exp.Select, exp.With)):
         return False, "Only SELECT or WITH (CTE) queries are allowed."
 
+    cte_names = {
+        cte.alias_or_name.lower()
+        for cte in stmt.find_all(exp.CTE)
+        if cte.alias_or_name
+    }
+
     for node in stmt.walk():
         if isinstance(node, BLOCKED_AST_NODES):
             return False, f"Query blocked: {type(node).__name__} operations are not permitted."
+
+        if isinstance(node, exp.Table):
+            if node.catalog or node.db:
+                return False, "Query blocked: cross-schema or external table references are not permitted."
+            table_name = node.name.lower()
+            if not table_name:
+                return False, "Query blocked: table-valued expressions are not permitted."
+            if table_name not in ALLOWED_TABLES and table_name not in cte_names:
+                return False, f"Query blocked: table '{node.name}' is not in the allowed Olist schema."
+
+        if isinstance(node, exp.Func):
+            raw_name = (
+                node.name if isinstance(node, exp.Anonymous) else node.sql_name()
+            ).lower()
+            if raw_name in BLOCKED_FUNCTIONS or raw_name.startswith(BLOCKED_FUNCTION_PREFIXES):
+                return False, f"Query blocked: function '{raw_name}' is not permitted."
 
     return True, ""
 
 
 def run_sql(query: str, max_rows: int = 50) -> dict:
     """Execute a read-only SQL query against olist.duckdb with AST safety guardrails."""
-    ensure_db()
     is_valid, reason = validate_sql_ast(query)
     if not is_valid:
         return {"ok": False, "error": reason}
 
+    ensure_db()
     safe_sql = query.strip().rstrip(";")
-    con = duckdb.connect(str(DB_PATH), read_only=True)
+    con = connect_readonly()
     try:
         df = con.execute(safe_sql).fetchdf()
         truncated = len(df) > max_rows

@@ -54,12 +54,37 @@ def test_row_truncation_cap():
         "INSERT INTO orders (order_id) VALUES ('123')",
         "ALTER TABLE orders ADD COLUMN test INT",
         "SELECT * FROM orders; DROP TABLE customers;",
+        "SELECT * FROM read_text('/etc/hostname')",
+        "SELECT * FROM read_blob('/etc/hostname')",
+        "SELECT * FROM read_csv_auto('/etc/hostname')",
+        "SELECT * FROM read_json('/tmp/a.json')",
+        "SELECT * FROM read_parquet('/tmp/a.parquet')",
+        "SELECT * FROM glob('/etc/h*')",
+        "SELECT * FROM duckdb_settings()",
+        "SELECT * FROM duckdb_secrets()",
+        "SELECT * FROM duckdb_tables()",
+        "SELECT * FROM sqlite_scan('/tmp/a.db', 't')",
+        "SELECT * FROM unknown_table",
+        "SELECT * FROM main.orders",
     ],
 )
 def test_destructive_queries_blocked(bad_query):
     res = run_sql(bad_query)
     assert res["ok"] is False
     assert "error" in res
+
+
+def test_enable_external_access_disabled():
+    from src.tools import connect_readonly
+
+    con = connect_readonly()
+    try:
+        val = con.execute(
+            "SELECT value FROM duckdb_settings() WHERE name = 'enable_external_access'"
+        ).fetchone()
+        assert val is not None and val[0] == "false"
+    finally:
+        con.close()
 
 
 def test_invalid_sql_returns_clean_error():
