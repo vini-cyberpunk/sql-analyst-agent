@@ -1,7 +1,10 @@
+import logging
 import uuid
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from src.agent import ask
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(title="SQL Analyst Agent API", version="0.2.0")
 
@@ -54,5 +57,9 @@ def ask_agent(req: QueryRequest):
             final_answer=out["final_answer"],
             error=res.get("error"),
         )
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        logger.exception("Unhandled error in /ask endpoint")
+        raise HTTPException(
+            status_code=500,
+            detail="Internal server error while processing query.",
+        )

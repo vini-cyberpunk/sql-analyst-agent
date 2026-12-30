@@ -108,10 +108,18 @@ if st.session_state["chat_history"]:
     records = latest.get("records", [])
     if latest["ok"] and records:
         df = pd.DataFrame(records)
-        st.subheader(f"Query Results ({latest['row_count']} total rows)")
+        is_truncated = bool(latest.get("truncated", False))
+        if is_truncated:
+            st.subheader(
+                f"Query Results (showing first {len(df)} of {latest['row_count']} rows)"
+            )
+            dl_label = f"Download Preview CSV ({len(df)} rows)"
+        else:
+            st.subheader(f"Query Results ({latest['row_count']} rows)")
+            dl_label = "Download CSV"
         st.dataframe(df, use_container_width=True)
         st.download_button(
-            label="Download CSV",
+            label=dl_label,
             data=df.to_csv(index=False).encode("utf-8"),
             file_name="olist_query_results.csv",
             mime="text/csv",

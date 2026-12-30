@@ -1,5 +1,6 @@
 import json
 import os
+import urllib.parse
 import urllib.request
 from pathlib import Path
 import duckdb
@@ -97,14 +98,20 @@ def ensure_db() -> None:
         )
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = DB_PATH.with_suffix(".duckdb.tmp")
-    urllib.request.urlretrieve(db_url, tmp_path)
+    parsed = urllib.parse.urlparse(db_url)
+    if parsed.scheme.lower() != "https" or not parsed.netloc:
+        raise ValueError("DB_URL must be a valid https:// URL.")
+    req = urllib.request.Request(db_url, headers={"User-Agent": "sql-analyst-agent/0.2"})
+    with urllib.request.urlopen(req, timeout=60) as resp, tmp_path.open("wb") as out:
+        while chunk := resp.read(1024 * 1024):
+            out.write(chunk)
     tmp_path.replace(DB_PATH)
 
 
 def get_schema() -> str:
     """Return table names, columns, types, and 2 sample rows per table."""
     ensure_db()
-    con = duckdb.connect(str(DB_PATH), read_only=True)
+    con = connect_readonly()
     try:
         tables = [row[0] for row in con.execute("SHOW TABLES").fetchall()]
         schema_parts = []
@@ -136,8 +143,8 @@ def validate_sql_ast(query: str) -> tuple[bool, str]:
         return False, "Only a single read-only SELECT or WITH query is permitted."
 
     stmt = valid_stmts[0]
-    if not isinstance(stmt, (exp.Select, exp.With)):
-        return False, "Only SELECT or WITH (CTE) queries are allowed."
+    if not isinstance(stmt, (exp.Select, exp.With, exp.Union, exp.Intersect, exp.Except)):
+        return False, "Only SELECT, WITH (CTE), UNION, INTERSECT, or EXCEPT queries are allowed."
 
     cte_names = {
         cte.alias_or_name.lower()

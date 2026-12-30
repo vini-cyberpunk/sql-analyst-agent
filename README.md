@@ -5,7 +5,7 @@
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
 
-An analytics app for exploring the Olist Brazilian e-commerce dataset—about 100,000 orders across six relational tables—using questions written in plain English. It generates SQL, checks and runs it against DuckDB, and presents the results with follow-up context, charts, and CSV downloads.
+An analytics app for exploring the Olist Brazilian e-commerce dataset (99.4K orders across six relational tables) using plain-English questions. It generates SQL, validates and executes it against read-only DuckDB, and returns results with follow-up context, charts, and CSV downloads.
 
 **[Try the Live App](https://olist-text2sql-agent.streamlit.app/)**
 
@@ -31,9 +31,9 @@ flowchart LR
 
 ## Key Features
 
-* **Query workflow:** LangGraph generates SQL, executes it, retries after database errors within a configured limit, and summarizes the result.
+* **Query workflow:** LangGraph generates SQL, applies deterministic AST normalization (`normalize_how_many_grouped_count` and `normalize_time_series_revenue_projection` in `execute_sql()`), executes it, retries within `max_attempts` (including one guarded retry after a refusal), and summarizes the result.
 * **Follow-up questions:** LangGraph `MemorySaver` preserves conversation state between related queries.
-* **SQL guardrails:** `sqlglot` permits a single read-only `SELECT` or `WITH` query; DuckDB is opened in read-only mode. Results include a 50-row preview.
+* **SQL guardrails:** `sqlglot` allows a single read-only `SELECT`, `WITH`, `UNION`, `INTERSECT`, or `EXCEPT` query over the six allowlisted Olist tables and blocks table-valued/introspection functions (`read_*`, `duckdb_*`, `pragma_*`, `glob`, `getenv`, etc.). DuckDB opens in read-only mode with `enable_external_access=False` and `lock_configuration=True`. Query output and CSV downloads are capped at a 50-row preview.
 * **Business definitions:** `src/metrics.yaml` documents metrics, join pitfalls, and data the Olist dataset does not contain.
 * **Results and tracing:** The Streamlit interface provides Plotly charts and CSV downloads. Langfuse tracing can be enabled through configuration.
 * **Deployment options:** Run Streamlit directly or use the FastAPI and Streamlit services with Docker Compose.
@@ -74,7 +74,7 @@ Completed cases are checkpointed under `eval/results/`. To continue an interrupt
 ### Scope and limitations
 
 - **Schema boundary:** The agent is scoped to the six-table Olist dataset. Unavailable data—including profit, customer demographics, marketing spend, and seller location—is documented in `src/metrics.yaml` and refused when requested.
-- **Benchmark coverage:** The fixed 50-case suite includes 40 answerable SQL cases. All 40 gold queries execute and return rows; `uv run pytest -q` passes 24 tests.
+- **Benchmark coverage:** The fixed 50-case suite includes 40 answerable SQL cases (plus 7 unanswerable and 3 adversarial SQL cases). All 40 gold queries execute and return rows; `uv run pytest -q` passes 39 tests (including 13 DuckDB security tests).
 - **Model coverage:** The GPT-OSS 20B run covers all 50 cases. The separate GPT-OSS 120B run passed strict matching on all 40 answerable cases before the provider token quota stopped it.
 
 ---

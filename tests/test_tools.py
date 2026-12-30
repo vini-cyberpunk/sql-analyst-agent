@@ -91,3 +91,24 @@ def test_invalid_sql_returns_clean_error():
     res = run_sql("SELECT nonexistent_col FROM orders")
     assert res["ok"] is False
     assert "error" in res
+
+
+def test_union_intersect_except_allowed():
+    from src.tools import validate_sql_ast
+
+    for q in (
+        "SELECT order_id FROM orders UNION SELECT order_id FROM order_items",
+        "SELECT order_id FROM orders INTERSECT SELECT order_id FROM order_items",
+        "SELECT order_id FROM orders EXCEPT SELECT order_id FROM order_reviews",
+    ):
+        ok, reason = validate_sql_ast(q)
+        assert ok is True, f"Expected allowed for {q!r}, got: {reason}"
+
+
+def test_ensure_db_rejects_plaintext_http(tmp_path, monkeypatch):
+    from src import tools
+
+    monkeypatch.setattr(tools, "DB_PATH", tmp_path / "missing.duckdb")
+    monkeypatch.setenv("DB_URL", "http://example.com/olist.duckdb")
+    with pytest.raises(ValueError, match="https://"):
+        tools.ensure_db()

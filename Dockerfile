@@ -9,6 +9,6 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 
 COPY src/ ./src/
-COPY data/olist.duckdb ./data/olist.duckdb
+# Mount data/olist.duckdb or pass DB_URL at runtime (olist.duckdb is gitignored)
 
 EXPOSE 8000 8501
